@@ -138,8 +138,9 @@
   }
   function hitTest(e) {
     var d = disp(), best = null, bd = 26;
-    var lists = [{ arr: S.refPts, tag: 'ref' }, { arr: S.wallPts, tag: 'wall' }];
-    S.holes.forEach(function (hp) { lists.push({ arr: hp, tag: 'hole' }); });
+    var lists = [];
+    if (S.step === 'holes') { S.holes.forEach(function (hp) { lists.push({ arr: hp, tag: 'hole' }); }); }
+    else { lists.push({ arr: S.refPts, tag: 'ref' }, { arr: S.wallPts, tag: 'wall' }); }
     lists.push({ arr: S.draft, tag: 'draft' });
     var r = cv.getBoundingClientRect();
     lists.forEach(function (L) {
@@ -350,8 +351,8 @@
 
     return '<h2>النتيجة</h2>' +
       '<div class="result-hero"><div class="num">' + fmt(area) + '</div><div class="unit">متر مربع</div>' +
-      '<div class="pm">' + pm + '<br>بعد استثناء ' + fmt(r.areaB != null ? 0 : 0) + '</div></div>' +
-      (S.holes.length ? '<p style="margin-top:4px">بعد استثناء ' + S.holes.length + ' جزء (باب/شباك): ' + fmt(r.holesArea || 0, 2) + ' م²</p>' : '') +
+      '<div class="pm">' + pm + '</div></div>' +
+      (S.holes.length ? '<p style="margin-top:6px">بعد استثناء ' + S.holes.length + ' جزء (باب/شباك): ' + fmt(r.holesArea || 0, 2) + ' م²</p>' : '') +
       ws +
       '<div class="cards">' +
         '<div class="calc"><div class="top"><div class="name">بوية</div><div class="val">' + fmt(liters) + ' لتر</div></div>' +
@@ -389,7 +390,7 @@
     $('pAgain').onclick = function () {
       S.refPts = []; S.wallPts = []; S.holes = []; S.draft = []; S.res = null; S.step = 'ref'; layout(); render();
     };
-    $('pNew').onclick = function () { $('file').click(); };
+    $('pNew').onclick = function () { $('file2').click(); };
     $('pCopy').onclick = function () {
       var r = S.res;
       var liters = M.paintLiters(r.area, S.paint.coats, S.paint.coverage);
@@ -404,8 +405,9 @@
 
   /* ---------- boot ---------- */
   $('btnCam').onclick = function () { $('file').click(); };
-  $('btnPick').onclick = function () { $('file').click(); };
+  $('btnPick').onclick = function () { $('file2').click(); };
   $('file').onchange = function (e) { loadFile(e.target.files && e.target.files[0]); e.target.value = ''; };
+  $('file2').onchange = function (e) { loadFile(e.target.files && e.target.files[0]); e.target.value = ''; };
   window.addEventListener('resize', function () { if (S.img) { fitBase(); render(); } });
   layout(); render();
 })();
