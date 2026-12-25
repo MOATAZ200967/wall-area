@@ -341,6 +341,7 @@
     var cans = canSplit(Math.ceil(liters * 2) / 2);
     var rolls = M.wallpaperRolls(area, S.paper.w, S.paper.l, S.paper.repeat / 100, S.paper.waste, r.size);
     var pm = isFinite(r.sd) ? ('± ' + fmt(r.sd) + ' م² · ' + fmt(r.rel * 100, 0) + '%') : '—';
+    var holesM2 = S.holes.reduce(function (acc, h) { return acc + M.metricArea(r.H, h); }, 0);
     var ws = r.warnings.filter(function (w) { return WARN[w]; }).map(function (w) {
       var bad = (w === 'strong_perspective' || w === 'skew' || w === 'methods_disagree' || w === 'ref_aspect_mismatch' || w === 'ref_small_px');
       return '<div class="warn ' + (bad ? 'bad' : '') + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v5M12 17.5v.5"/><circle cx="12" cy="12" r="9"/></svg><span>' + WARN[w] + '</span></div>';
@@ -352,7 +353,7 @@
     return '<h2>النتيجة</h2>' +
       '<div class="result-hero"><div class="num">' + fmt(area) + '</div><div class="unit">متر مربع</div>' +
       '<div class="pm">' + pm + '</div></div>' +
-      (S.holes.length ? '<p style="margin-top:6px">بعد استثناء ' + S.holes.length + ' جزء (باب/شباك): ' + fmt(r.holesArea || 0, 2) + ' م²</p>' : '') +
+      (S.holes.length ? '<p style="margin-top:6px">بعد استثناء ' + S.holes.length + ' جزء (باب/شباك): ' + fmt(holesM2, 2) + ' م²</p>' : '') +
       ws +
       '<div class="cards">' +
         '<div class="calc"><div class="top"><div class="name">بوية</div><div class="val">' + fmt(liters) + ' لتر</div></div>' +
