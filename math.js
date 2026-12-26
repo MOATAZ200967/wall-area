@@ -280,10 +280,15 @@
     if (areaB != null) {
       if (cons <= 0.03) { method = 'wall'; why = 'agree'; }
       else {
-        // they disagree: either the wall is not a rectangle, or the reference-only fit is unstable
-        var sa = mcSamples('ref', refImg, refReal, wallPoly, holes, sigma, Math.max(40, Math.min(iters, 60)), (opts.seed || 20261226) + 7);
-        spreadA = spreadOf(sa);
-        if (isFinite(spreadA) && spreadA < 0.05) { method = 'ref'; why = 'irregular'; }
+        // They disagree: either the wall is not a rectangle, or the reference-only fit is
+        // extrapolating too far. A big reference makes the reference-only fit trustworthy.
+        var refDiag = Math.max(dist(refImg[0], refImg[2]), dist(refImg[1], refImg[3]));
+        var wallDiag = 0;
+        for (i = 0; i < wallPoly.length; i++) {
+          for (var j2 = i + 1; j2 < wallPoly.length; j2++) wallDiag = Math.max(wallDiag, dist(wallPoly[i], wallPoly[j2]));
+        }
+        spreadA = wallDiag > 0 ? refDiag / wallDiag : 0;   // reference size relative to the wall
+        if (spreadA >= 0.25) { method = 'ref'; why = 'irregular'; }
         else { method = 'wall'; why = 'unstable_ref'; }
       }
     }
@@ -330,7 +335,7 @@
       rel: area > 0 && isFinite(st.sd) ? st.sd / area : NaN,
       holesArea: areaB != null ? (metricArea(B.H, wallPoly) - areaB) : (metricArea(hA, wallPoly) - areaA),
       warnings: warnings, scaleSpread: spread, skew: skew, rectQuad: rectQuad, size: size,
-      spreadA: spreadA
+      refToWall: spreadA
     };
   }
 
