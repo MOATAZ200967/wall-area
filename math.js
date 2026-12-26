@@ -201,6 +201,58 @@
      wallPoly: wall polygon in image pixels (4 points => rectangle assumption)
      holes: array of image polygons to subtract
      opts: {sigma px, iters, seed} */
+  function spreadOf(samples) {
+    if (!samples || samples.length < 8) return NaN;
+    var mid = percentile(samples, 0.5);
+    if (!(mid > 0)) return NaN;
+    var mean = 0, i, v = 0;
+    for (i = 0; i < samples.length; i++) mean += samples[i];
+    mean /= samples.length;
+    for (i = 0; i < samples.length; i++) v += (samples[i] - mean) * (samples[i] - mean);
+    return Math.sqrt(v / (samples.length - 1)) / mid;  // relative spread, tails included
+  }
+
+  function mcSamples(which, refImg, refReal, wallPoly, holes, sigma, iters, seed) {
+    var rand = rng(seed), dst = rectCorners(refReal.w, refReal.h), out = [], k, j;
+    for (k = 0; k < iters; k++) {
+      var refP = [], wp = [];
+      for (j = 0; j < 4; j++) refP.push([refImg[j][0] + rand() * sigma, refImg[j][1] + rand() * sigma]);
+      for (j = 0; j < wallPoly.length; j++) wp.push([wallPoly[j][0] + rand() * sigma, wallPoly[j][1] + rand() * sigma]);
+      var holesP = holes.map(function (hp) {
+        return hp.map(function (p) { return [p[0] + rand() * sigma, p[1] + rand() * sigma]; });
+      });
+      var a = NaN;
+      if (which === 'wall') {
+        var fb = fitWallAspect(refP, refReal, wp);
+        if (fb.ok) { a = metricArea(fb.H, wp); for (j = 0; j < holesP.length; j++) a -= metricArea(fb.H, holesP[j]); }
+      } else {
+        var hk = homography(refP, dst);
+        if (hk) { a = metricArea(hk, wp); for (j = 0; j < holesP.length; j++) a -= metricArea(hk, holesP[j]); }
+      }
+      if (isFinite(a) && a > 0) out.push(a);
+    }
+    out.sort(function (x, y) { return x - y; });
+    return out;
+  }
+
+  function summarize(samples) {
+    if (!samples.length) return { sd: NaN, lo: NaN, hi: NaN };
+    var mean = 0, i, v = 0;
+    for (i = 0; i < samples.length; i++) mean += samples[i];
+    mean /= samples.length;
+    for (i = 0; i < samples.length; i++) v += (samples[i] - mean) * (samples[i] - mean);
+    return {
+      sd: samples.length > 2 ? Math.sqrt(v / (samples.length - 1)) : NaN,
+      lo: percentile(samples, 0.05), hi: percentile(samples, 0.95)
+    };
+  }
+
+  /* measure(refImg, refReal, wallPoly, holes, opts)
+     refImg: 4 image points of the reference rectangle, order TL,TR,BR,BL
+     refReal: {w,h} metres
+     wallPoly: wall polygon in image pixels (4 points => rectangle assumption available)
+     holes: array of image polygons to subtract
+     opts: {sigma px, iters, seed, imgW} */
   function measure(refImg, refReal, wallPoly, holes, opts) {
     opts = opts || {};
     var sigma = opts.sigma == null ? 1.5 : opts.sigma;
@@ -213,49 +265,33 @@
     var areaA = metricArea(hA, wallPoly), i;
     for (i = 0; i < holes.length; i++) areaA -= metricArea(hA, holes[i]);
 
-    var B = null;
-    if (wallPoly.length === 4) B = fitWallAspect(refImg, refReal, wallPoly);
-    var useB = !!(B && B.ok);
-    var H = useB ? B.H : hA;
-    var area = areaA, areaB = null;
-    if (useB) {
-      areaB = metricArea(B.H, wallPoly);
-      for (i = 0; i < holes.length; i++) areaB -= metricArea(B.H, holes[i]);
-      area = areaB;
+    var B = null, areaB = null;
+    if (wallPoly.length === 4) {
+      B = fitWallAspect(refImg, refReal, wallPoly);
+      if (B && B.ok) {
+        areaB = metricArea(B.H, wallPoly);
+        for (i = 0; i < holes.length; i++) areaB -= metricArea(B.H, holes[i]);
+      }
     }
 
-    // Monte Carlo over marking error on the used estimator
-    var rand = rng(opts.seed || 20261226), samples = [], k, j;
-    for (k = 0; k < iters; k++) {
-      var refP = [], wp = [];
-      for (j = 0; j < 4; j++) refP.push([refImg[j][0] + rand() * sigma, refImg[j][1] + rand() * sigma]);
-      for (j = 0; j < wallPoly.length; j++) wp.push([wallPoly[j][0] + rand() * sigma, wallPoly[j][1] + rand() * sigma]);
-      var holesP = holes.map(function (hp) {
-        return hp.map(function (p) { return [p[0] + rand() * sigma, p[1] + rand() * sigma]; });
-      });
-      var a = NaN;
-      if (useB) {
-        var fb = fitWallAspect(refP, refReal, wp);
-        if (fb.ok) {
-          a = metricArea(fb.H, wp);
-          for (j = 0; j < holesP.length; j++) a -= metricArea(fb.H, holesP[j]);
-        }
-      } else {
-        var hk = homography(refP, dst);
-        if (hk) { a = metricArea(hk, wp); for (j = 0; j < holesP.length; j++) a -= metricArea(hk, holesP[j]); }
+    var cons = (areaB != null && areaB > 0) ? Math.abs(areaA - areaB) / areaB : null;
+    var method = 'ref', why = 'only_ref';
+    var spreadA = NaN, spreadB = NaN;
+    if (areaB != null) {
+      if (cons <= 0.03) { method = 'wall'; why = 'agree'; }
+      else {
+        // they disagree: either the wall is not a rectangle, or the reference-only fit is unstable
+        var sa = mcSamples('ref', refImg, refReal, wallPoly, holes, sigma, Math.max(40, Math.min(iters, 60)), (opts.seed || 20261226) + 7);
+        spreadA = spreadOf(sa);
+        if (isFinite(spreadA) && spreadA < 0.05) { method = 'ref'; why = 'irregular'; }
+        else { method = 'wall'; why = 'unstable_ref'; }
       }
-      if (isFinite(a) && a > 0) samples.push(a);
     }
-    samples.sort(function (x, y) { return x - y; });
-    var sd = NaN;
-    if (samples.length > 2) {
-      var mean = 0;
-      for (k = 0; k < samples.length; k++) mean += samples[k];
-      mean /= samples.length;
-      var v = 0;
-      for (k = 0; k < samples.length; k++) v += (samples[k] - mean) * (samples[k] - mean);
-      sd = Math.sqrt(v / (samples.length - 1));
-    }
+
+    var samples = mcSamples(method, refImg, refReal, wallPoly, holes, sigma, iters, opts.seed || 20261226);
+    var st = summarize(samples);
+    var area = method === 'wall' ? areaB : areaA;
+    var H = method === 'wall' ? B.H : hA;
 
     var warnings = [];
     if (minAngle(refImg) < 15) warnings.push('ref_angle');
@@ -264,9 +300,14 @@
     var spread = scaleSpread(H, wallPoly);
     if (spread && spread > 4.0) warnings.push('strong_perspective');
     else if (spread && spread > 2.8) warnings.push('perspective');
-    if (useB && Math.abs(B.aspectErr) > 0.16) warnings.push('ref_aspect_mismatch');
-    var consistency = (areaB != null && areaA > 0) ? Math.abs(areaA - areaB) / areaB : null;
-    if (consistency != null && consistency > 0.08) warnings.push('methods_disagree');
+    if (B && Math.abs(B.aspectErr) > 0.16) warnings.push('ref_aspect_mismatch');
+    if (why === 'irregular') warnings.push('irregular_wall');
+    if (why === 'unstable_ref') warnings.push('methods_disagree');
+    if (opts.imgW > 0) {
+      var refLong = Math.max(dist(refImg[0], refImg[1]), dist(refImg[1], refImg[2]));
+      if (refLong / opts.imgW < 0.12) warnings.push('ref_small_frame');
+    }
+    if (area > 0 && isFinite(st.sd) && st.sd / area > 0.10) warnings.push('low_precision');
 
     var rectQuad = null, skew = null, size = null;
     if (wallPoly.length === 4) {
@@ -283,12 +324,13 @@
     }
 
     return {
-      ok: true, H: H, method: useB ? 'wall' : 'ref',
-      area: area, areaA: areaA, areaB: areaB, consistency: consistency,
-      sd: sd, lo: percentile(samples, 0.05), hi: percentile(samples, 0.95),
-      rel: area > 0 && isFinite(sd) ? sd / area : NaN,
+      ok: true, H: H, method: method, why: why,
+      area: area, areaA: areaA, areaB: areaB, consistency: cons,
+      sd: st.sd, lo: st.lo, hi: st.hi,
+      rel: area > 0 && isFinite(st.sd) ? st.sd / area : NaN,
+      holesArea: areaB != null ? (metricArea(B.H, wallPoly) - areaB) : (metricArea(hA, wallPoly) - areaA),
       warnings: warnings, scaleSpread: spread, skew: skew, rectQuad: rectQuad, size: size,
-      refShare: null
+      spreadA: spreadA
     };
   }
 

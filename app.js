@@ -204,7 +204,7 @@
   function compute() {
     if (S.refPts.length !== 4 || S.wallPts.length < 4) return null;
     var holes = S.holes.filter(function (h) { return h.length >= 3; });
-    return M.measure(S.refPts, S.refSize, S.wallPts, holes, { sigma: 1.5, iters: 110 });
+    return M.measure(S.refPts, S.refSize, S.wallPts, holes, { sigma: 1.5, iters: 110, imgW: S.img ? S.img.naturalWidth : 0 });
   }
 
   /* ---------- steps bar ---------- */
@@ -251,6 +251,7 @@
       '<p>اختار الحاجة اللي هتقيس بيها، وبعدين دوس على أركانها الأربعة بالترتيب: <b style="color:#ffd166">' + next + '</b>. ' +
       'المرجع لازم يكون ملزوق على نفس الحيّط.</p>' +
       '<div class="choice">' + opts + '</div>' + flds +
+      (S.refType === 'a4' ? '<p style="margin-top:8px;color:#f7dfa5">ورقة A4 بتشتغل بس لما تكون واضحة في الصورة (٦٠ سم من الكاميرا تقريبًا). لو بعيدة، الخطأ بيوصل ٢٠٪ — الأفضل الباب أو بلاطة.</p>' : '') +
       '<div class="row">' +
       '<button class="btn ghost sm" id="pUndo">تراجع</button>' +
       '<button class="btn sm" id="pRefNext" ' + (S.refPts.length === 4 ? '' : 'disabled') + '>خلصت المرجع</button>' +
@@ -325,7 +326,9 @@
     perspective: 'الصورة مايلة شوية. النتيجة مقبولة، وصوّر موازي للحيّط لو عايز أدق.',
     ref_aspect_mismatch: 'شكل المرجع في الصورة مش مطابق لمقاسه — راجع المقاس أو التحديد.',
     skew: 'الحيّط مش طالع مستطيل بعد التصحيح — يمكن النقط مش على الأركان الحقيقية.',
-    methods_disagree: 'طريقتين الحساب مش متفقين — راجع تحديد المرجع وأركان الحيّط.'
+    methods_disagree: 'المرجع صغير في الصورة والدقة مش مضمونة — استخدم الباب أو بلاطة كبيرة.',
+    irregular_wall: 'الحيّط مش مستطيل (سقف مايل أو زاوية) — اتحسب على شكله الحقيقي مش على مستطيل، والدقة أقل شوية.',
+    ref_small_frame: 'المرجع صغير في الصورة — لازم ياخد ١٥٪ من عرض الصورة على الأقل عشان الدقة.'
   };
 
   function canSplit(liters) {
@@ -342,9 +345,12 @@
     var rolls = M.wallpaperRolls(area, S.paper.w, S.paper.l, S.paper.repeat / 100, S.paper.waste, r.size);
     var pm = isFinite(r.sd) ? ('± ' + fmt(r.sd) + ' م² · ' + fmt(r.rel * 100, 0) + '%') : '—';
     var holesM2 = S.holes.reduce(function (acc, h) { return acc + M.metricArea(r.H, h); }, 0);
-    var ws = r.warnings.filter(function (w) { return WARN[w]; }).map(function (w) {
-      var bad = (w === 'strong_perspective' || w === 'skew' || w === 'methods_disagree' || w === 'ref_aspect_mismatch' || w === 'ref_small_px');
-      return '<div class="warn ' + (bad ? 'bad' : '') + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v5M12 17.5v.5"/><circle cx="12" cy="12" r="9"/></svg><span>' + WARN[w] + '</span></div>';
+    var ws = r.warnings.filter(function (w) { return WARN[w] || w === 'low_precision'; }).map(function (w) {
+      var bad = (w === 'strong_perspective' || w === 'skew' || w === 'methods_disagree' || w === 'ref_aspect_mismatch' || w === 'ref_small_px' || w === 'low_precision' || w === 'ref_small_frame');
+      var txt = w === 'low_precision'
+        ? ('الدقة ضعيفة: الهامش حوالي ±' + fmt(r.rel * 100, 0) + '٪. صوّر المرجع أقرب (أو استخدم الباب) وأعد القياس.')
+        : WARN[w];
+      return '<div class="warn ' + (bad ? 'bad' : '') + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v5M12 17.5v.5"/><circle cx="12" cy="12" r="9"/></svg><span>' + txt + '</span></div>';
     }).join('');
     var paperNote = rolls.method === 'strip'
       ? ('الحيّط ' + fmt(r.size.w, 2) + '×' + fmt(r.size.h, 2) + ' م · ' + rolls.strips + ' شريط، اللفة تكفي ' + rolls.perRoll + (S.paper.repeat ? (' (قص ' + fmt(rolls.cut, 2) + ' م مع الربطة)') : ''))
